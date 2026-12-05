@@ -15,14 +15,31 @@ AstrBot 自带的文件解析只支持 Moonshot AI 且要 API key，没配就不
 
 from __future__ import annotations
 
-import os
-import re
+import asyncio
 from pathlib import Path
 
 from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.star import Context, Star
 
 from astrbot.api import logger  # 上架规则：logger 只能从 astrbot.api 导入
+
+# 可选依赖：装上才能读 PDF / Word。装不上也不影响其他功能，只是这两类读不了。
+try:
+    from pdfminer.high_level import extract_text as _pdf_extract_text
+
+    HAS_PDF = True
+except Exception:  # noqa: BLE001 - ImportError 或库内部报错都算没有
+    HAS_PDF = False
+
+try:
+    import docx as _docx  # python-docx
+
+    HAS_DOCX = True
+except Exception:  # noqa: BLE001
+    HAS_DOCX = False
+
+# 单个文件的解析时间上限（秒）
+PARSE_TIMEOUT = 60
 
 # 直接按文本读的扩展名
 TEXT_EXTS = {
@@ -37,9 +54,7 @@ TEXT_EXTS = {
 
 # 明确做不了的，给个理由而不是沉默
 UNSUPPORTED = {
-    "pdf": "PDF 需要专用解析库，本插件不处理",
-    "doc": "旧版 Word 格式，建议另存为 docx 或 txt",
-    "docx": "Word 文档需要解析库，可以复制内容直接发文字",
+    "doc": "旧版 Word 格式，另存为 docx（本插件能读）或 txt 再发",
     "xls": "旧版 Excel，建议另存为 csv",
     "xlsx": "Excel 需要解析库，可以另存为 csv 再发",
     "ppt": "PPT 格式，建议导出为 PDF 或截图",
@@ -73,6 +88,15 @@ def decode_bytes(raw: bytes) -> tuple[str, str]:
     return raw.decode("utf-8", errors="replace"), "utf-8(有损)"
 
 
+def _fmt_size(n: int) -> str:
+    """把字节数变成人看的。"""
+    if n < 1024:
+        return f"{n}B"
+    if n < 1024 * 1024:
+        return f"{n / 1024:.0f}KB"
+    return f"{n / 1024 / 1024:.1f}MB"
+
+
 def truncate(text: str, limit: int) -> tuple[str, bool]:
     if len(text) <= limit:
         return text, False
@@ -92,10 +116,78 @@ class FileReaderPlugin(Star):
 
     # ---------- 读取 ----------
 
+    def _check_size(self, p: Path, name: str) -> str | None:
+        """检查文件是否存在、是否超限。返回错误说明，None 表示通过。"""
+        try:
+            size = p.stat().st_size
+        except OSError:
+            return f"「{name}」找不到文件，可能下载失败了。"
+        if size > self.max_bytes:
+            return (
+                f"「{name}」有 {_fmt_size(size)}，超过单文件上限 "
+                f"{_fmt_size(self.max_bytes)}，没读。可以在配置里调大。"
+            )
+        return None
+
+    def _wrap(self, text: str, name: str, kind: str) -> tuple[str | None, str]:
+        """把提取到的文本套上文件头，返回 (注入文本, 状态)。"""
+        text = (text or "").strip()
+        if not text:
+            return None, f"「{name}」里没提取到文字（可能是扫描件或纯图片）。"
+        body, cut = truncate(text, self.max_chars)
+        header = f"[文件：{name}" if self.include_name else "[文件"
+        header += f"，{kind}，共 {len(text)} 字"
+        if cut:
+            header += f"，只读了前 {self.max_chars} 字"
+        header += "]"
+        return f"{header}\n{body}", f"已读「{name}」（{len(text)} 字，{kind}）"
+
+    def _read_pdf(self, p: Path, name: str) -> tuple[str | None, str]:
+        if not HAS_PDF:
+            return None, (
+                f"「{name}」读不了：需要 pdfminer.six 库，当前环境没装上。"
+                "可以先把 PDF 另存为 txt 再发。"
+            )
+        err = self._check_size(p, name)
+        if err:
+            return None, err
+        try:
+            text = _pdf_extract_text(str(p))
+        except Exception as exc:  # noqa: BLE001 - 加密/损坏都可能
+            return None, f"「{name}」PDF 解析失败：{type(exc).__name__}（可能是加密或文件损坏）"
+        return self._wrap(text, name, "PDF")
+
+    def _read_docx(self, p: Path, name: str) -> tuple[str | None, str]:
+        if not HAS_DOCX:
+            return None, (
+                f"「{name}」读不了：需要 python-docx 库，当前环境没装上。"
+                "可以复制内容直接发文字。"
+            )
+        err = self._check_size(p, name)
+        if err:
+            return None, err
+        try:
+            doc = _docx.Document(str(p))
+        except Exception as exc:  # noqa: BLE001
+            return None, f"「{name}」Word 解析失败：{type(exc).__name__}（文件损坏或不是 docx）"
+        lines = [para.text for para in doc.paragraphs if para.text and para.text.strip()]
+        for table in doc.tables:
+            for row in table.rows:
+                cells = [cell.text.strip() for cell in row.cells]
+                if any(cells):
+                    lines.append(" | ".join(cells))
+        return self._wrap("\n".join(lines), name, "Word")
+
+
     def _read_one(self, path: str, name: str) -> tuple[str | None, str]:
         """返回 (注入文本, 状态说明)。文本为 None 表示读不了。"""
         ext = guess_ext(name or path)
         p = Path(path)
+
+        if ext == "pdf":
+            return self._read_pdf(p, name)
+        if ext == "docx":
+            return self._read_docx(p, name)
 
         if ext in UNSUPPORTED:
             return None, f"「{name}」读不了：{UNSUPPORTED[ext]}。"
@@ -107,12 +199,9 @@ class FileReaderPlugin(Star):
             return None, f"「{name}」找不到文件，可能下载失败了。"
 
         if size > self.max_bytes:
-            def _fmt(n: int) -> str:
-                return f"{n}B" if n < 1024 else f"{n / 1024:.0f}KB"
-
             return None, (
-                f"「{name}」有 {_fmt(size)}，超过单文件上限 "
-                f"{_fmt(self.max_bytes)}，没读。可以在配置里调大。"
+                f"「{name}」有 {_fmt_size(size)}，超过单文件上限 "
+                f"{_fmt_size(self.max_bytes)}，没读。可以在配置里调大。"
             )
 
         try:
@@ -191,7 +280,15 @@ class FileReaderPlugin(Star):
             if not path:
                 notes.append(f"「{name}」拿不到本地路径。")
                 continue
-            text, status = self._read_one(str(path), name)
+            # PDF/Word 解析是同步的 CPU 活，放线程池里跑，别卡住事件循环。
+            # 再套一层超时：恶意或损坏的文件可以把解析拖很久。
+            try:
+                text, status = await asyncio.wait_for(
+                    asyncio.to_thread(self._read_one, str(path), name),
+                    timeout=PARSE_TIMEOUT,
+                )
+            except asyncio.TimeoutError:
+                text, status = None, f"「{name}」解析超时（{PARSE_TIMEOUT} 秒），文件可能太大或已损坏。"
             if text:
                 injected.append(text)
             notes.append(status)
@@ -262,8 +359,9 @@ class FileReaderPlugin(Star):
         yield event.plain_result(
             "把 txt / md / csv / json / 代码文件直接发给机器人，"
             "我读完之后你正常提问就行。\n\n"
-            "支持：文本、代码、配置、日志等纯文本格式\n"
-            "不支持：pdf / docx / xlsx / 图片（需要额外解析库）\n\n"
+            "支持：文本 / 代码 / 配置 / 日志等纯文本格式，"
+            "以及 PDF、Word(.docx)（需依赖装好）\n"
+            "不支持：xlsx / 图片 OCR / 压缩包\n\n"
             "上限：" + f"{self.max_bytes // 1024}KB / 文件，"
             + f"最多读 {self.max_chars} 字"
         )

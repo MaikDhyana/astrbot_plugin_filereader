@@ -12,9 +12,10 @@ desc: |
   ini / cfg / conf / toml / env / log / srt / vtt / tex / rst …
 
   代码和配置按原文读，不做任何解析，缩进和换行原样保留。
-  pdf / docx / xlsx / pptx / 图片 OCR 这些需要第三方解析库的，会**明确告诉你读不了**，
-  不假装读过。
-version: 1.0.3
+  PDF 和 Word(.docx) 也能读：依赖 pdfminer.six / python-docx，装插件时自动安装；
+  装不上也不影响启动，只是这两类会明确提示读不了。
+  xlsx / 图片 OCR / 压缩包仍然不支持，会明确告诉你原因，不假装读过。
+version: 1.1.0
 author: MaikDhyana
 repo: https://github.com/MaikDhyana/astrbot_plugin_filereader
 category: utility
