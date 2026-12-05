@@ -1,0 +1,32 @@
+{
+  "enabled": {
+    "type": "bool",
+    "description": "启用读文件",
+    "hint": "开 = 用户发文件时自动读取内容并交给 AI；关 = 完全不处理文件消息。",
+    "default": true
+  },
+  "max_kb": {
+    "type": "int",
+    "description": "单文件上限 (KB)",
+    "hint": "超过这个大小就不读，避免把上下文撑爆。默认 512KB，一般文本够用。",
+    "default": 512
+  },
+  "max_chars": {
+    "type": "int",
+    "description": "最多读多少字",
+    "hint": "单个文件最多注入前多少个字符。默认 12000 字，太长会占满模型的上下文窗口。",
+    "default": 12000
+  },
+  "include_name": {
+    "type": "bool",
+    "description": "标注文件名",
+    "hint": "开 = 注入内容前带上文件名和字数，方便 AI 引用。",
+    "default": true
+  },
+  "log_level": {
+    "type": "string",
+    "description": "日志级别",
+    "hint": "info = 每次读文件都记日志；silent = 不记录。",
+    "default": "info"
+  }
+}

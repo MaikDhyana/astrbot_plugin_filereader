@@ -1,0 +1,37 @@
+name: astrbot_plugin_filereader
+display_name: 本地读文件
+short_desc: 让 AI 真正读到用户发来的文本文件，全部本地解析，不依赖 Moonshot 接口
+desc: |
+  AstrBot 自带的文件解析只支持 Moonshot AI，没配 API key 就读不了。
+  本插件在本地把用户发来的文本文件直接读出来塞进上下文，不依赖任何外部服务，
+  文件内容不会上传到第三方。
+
+  支持 60 多种文本扩展名：
+  txt / md / markdown / csv / tsv / json / jsonl / yaml / yml / xml / html / css /
+  py / js / ts / java / c / cpp / go / rs / php / rb / lua / sql / sh / bat / ps1 /
+  ini / cfg / conf / toml / env / log / srt / vtt / tex / rst …
+
+  代码和配置按原文读，不做任何解析，缩进和换行原样保留。
+  pdf / docx / xlsx / pptx / 图片 OCR 这些需要第三方解析库的，会**明确告诉你读不了**，
+  不假装读过。
+version: 1.0.1
+author: MaikDhyana
+repo: https://github.com/MaikDhyana/astrbot_plugin_filereader
+category: utility
+support_platforms:
+  - aiocqhttp
+  - qq_official
+  - telegram
+  - webchat
+tags:
+  - 文件读取
+  - 文本
+  - 本地处理
+contributors:
+  - name: MaikDhyana
+links:
+  community: https://space.bilibili.com/3546811396524862
+  issues: https://github.com/MaikDhyana/astrbot_plugin_filereader/issues
+  documentation: https://github.com/MaikDhyana/astrbot_plugin_filereader#readme
+  funding:
+    afdian: https://afdian.com/a/MaikDhyana
