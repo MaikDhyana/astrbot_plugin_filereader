@@ -194,6 +194,18 @@ class FileReaderPlugin(Star):
                 logger.info("[读文件] %s", "；".join(notes))
             return
 
+        # 同一条消息可能触发多次 LLM 请求（工具调用循环），文件内容只注入一次。
+        # 用 event 的 id 做唯一标记：既不重复注入，也不会挡住后面新发来的文件。
+        tag = f"[[filereader:{id(event)}]]"
+        if getattr(event, "_filereader_injected", False):
+            return
+        try:
+            for ctx in (getattr(req, "contexts", None) or []):
+                if isinstance(ctx, dict) and tag in str(ctx.get("content", "")):
+                    return
+        except Exception:
+            pass
+
         # 注入到上下文，AI 就能看到文件内容
         try:
             contexts = getattr(req, "contexts", None)
@@ -203,13 +215,18 @@ class FileReaderPlugin(Star):
             contexts.append(
                 {
                     "role": "system",
-                    "content": "用户发来了文件，内容如下（已由本地插件读取）：\n\n"
+                    "content": f"{tag}\n用户发来了文件，内容如下（已由本地插件读取）：\n\n"
                     + "\n\n---\n\n".join(injected),
                 }
             )
         except Exception:
             logger.warning("[读文件] 注入上下文失败", exc_info=True)
             return
+
+        try:
+            setattr(event, "_filereader_injected", True)
+        except Exception:
+            pass
 
         if self.log_level != "silent":
             logger.info("[读文件] %s", "；".join(notes))

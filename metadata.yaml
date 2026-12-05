@@ -14,7 +14,7 @@ desc: |
   代码和配置按原文读，不做任何解析，缩进和换行原样保留。
   pdf / docx / xlsx / pptx / 图片 OCR 这些需要第三方解析库的，会**明确告诉你读不了**，
   不假装读过。
-version: 1.0.1
+version: 1.0.2
 author: MaikDhyana
 repo: https://github.com/MaikDhyana/astrbot_plugin_filereader
 category: utility
