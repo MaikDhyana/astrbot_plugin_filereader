@@ -9,6 +9,66 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+
+def _ensure_astrbot():
+    """没装 AstrBot 时注入最小桩，只为了能 import main（不测 AstrBot 本身）。"""
+    import importlib.util
+
+    try:
+        has_astrbot = importlib.util.find_spec("astrbot.api") is not None
+    except Exception:  # 父包不存在时 find_spec 会抛 ModuleNotFoundError
+        has_astrbot = False
+    if has_astrbot:
+        return
+    import types
+
+    class _Filter:
+        def on_llm_request(self, *a, **k):
+            return lambda f: f
+
+        def command(self, *a, **k):
+            return lambda f: f
+
+    class _Star:
+        def __init__(self, context=None):
+            self.context = context
+
+    class _Logger:
+        def info(self, *a, **k):
+            pass
+
+        def warning(self, *a, **k):
+            pass
+
+        def debug(self, *a, **k):
+            pass
+
+        def error(self, *a, **k):
+            pass
+
+    def _mk(name, **attrs):
+        m = types.ModuleType(name)
+        for k, v in attrs.items():
+            setattr(m, k, v)
+        sys.modules[name] = m
+        return m
+
+    _mk("astrbot")
+    _mk("astrbot.api", logger=_Logger())
+    _mk("astrbot.api.event", AstrMessageEvent=object, filter=_Filter())
+    _mk("astrbot.api.star", Context=object, Star=_Star)
+    _mk("astrbot.core")
+    _mk("astrbot.core.agent")
+    _mk(
+        "astrbot.core.agent.message",
+        TextPart=lambda text="", **kw: types.SimpleNamespace(
+            text=text, mark_as_temp=lambda: types.SimpleNamespace(text=text)
+        ),
+    )
+
+
+_ensure_astrbot()
+
 import main as M
 
 PASS = 0
@@ -80,6 +140,44 @@ try:
     check("pdf 状态说明含 PDF", "PDF" in status, status)
 except ImportError:
     print("  ⚠️ 跳过：没装 reportlab")
+
+print("=== 2b. xlsx 表格 ===")
+try:
+    from openpyxl import Workbook
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "成绩表"
+    ws.append(["姓名", "分数"])
+    ws.append(["小红", 95])
+    ws.append(["小明", 88])
+    xlsx_path = tmp / "表.xlsx"
+    wb.save(str(xlsx_path))
+
+    text, status = plug._read_one(str(xlsx_path), "表.xlsx")
+    check("xlsx 能读出单元格", text is not None and "小红" in text and "95" in text, status)
+    check("xlsx 带工作表名", text is not None and "成绩表" in text, status)
+    check("xlsx 状态说明含 Excel", "Excel" in status, status)
+except ImportError:
+    print("  ⚠️ 跳过：没装 openpyxl")
+
+print("=== 2c. pptx 幻灯片 ===")
+try:
+    from pptx import Presentation
+
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[1])
+    slide.shapes.title.text = "这是标题ABC"
+    slide.placeholders[1].text = "这是正文XYZ"
+    pptx_path = tmp / "幻灯.pptx"
+    prs.save(str(pptx_path))
+
+    text, status = plug._read_one(str(pptx_path), "幻灯.pptx")
+    check("pptx 读出标题", text is not None and "标题ABC" in text, status)
+    check("pptx 读出正文", text is not None and "正文XYZ" in text, status)
+    check("pptx 状态说明含 PPT", "PPT" in status, status)
+except ImportError:
+    print("  ⚠️ 跳过：没装 python-pptx")
 
 print("=== 3. 依赖缺失时优雅降级 ===")
 saved_pdf, saved_docx = M.HAS_PDF, M.HAS_DOCX

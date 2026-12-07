@@ -1,6 +1,6 @@
 # 本地读文件（astrbot_plugin_filereader）
 
-让 AI 真正读到用户发来的**文本文件，以及 PDF / Word**。
+让 AI 真正读到用户发来的**文本文件，以及 PDF / Word / Excel / PPT**。
 
 ## 为什么需要这个
 
@@ -25,20 +25,23 @@ sql  ini  cfg  conf  toml  env  properties
 log  srt  vtt  tex  rst  gitignore  dockerfile  makefile
 ```
 
-**PDF / Word（.docx）**：
+**办公文档：PDF / Word / Excel / PPT**：
 
-需要两个可选依赖 `pdfminer.six` 和 `python-docx`，装插件时 AstrBot 会自动装。
-装不上也不影响启动，只是这两类会明确告诉你读不了，其他功能照常。
+需要四个可选依赖：`pdfminer.six`、`python-docx`、`openpyxl`、`python-pptx`。
+装插件时 AstrBot 会自动装；装不上也不影响启动，只是那类文件会明确提示读不了。
 
-- PDF：提取文字层。扫描件、纯图片 PDF 提不出字，会如实说明，不假装读过
-- Word：读正文段落和表格（表格按 `列 | 列` 拼成文本）
+| 格式 | 读什么 |
+|---|---|
+| PDF | 文字层。扫描件/纯图片 PDF 提不出字，会如实说明 |
+| Word (.docx) | 正文段落 + 表格 |
+| Excel (.xlsx) | 每个工作表逐行读出，按 `列 \| 列` 拼，超过 1000 行的部分会标注没读 |
+| PPT (.pptx) | 每页的文字框 + 表格，按页编号 |
 
 **明确不支持的**（会告诉你原因，不假装读过）：
 
 | 格式 | 原因 |
 |---|---|
-| doc / xls / ppt | 老二进制格式，另存为 docx / csv / pptx 即可 |
-| xlsx | 建议另存为 csv |
+| doc / xls / ppt | 老二进制格式，另存为 docx / xlsx / pptx 即可 |
 | 图片 | 需要 OCR |
 | zip/rar/7z | 不解压 |
 

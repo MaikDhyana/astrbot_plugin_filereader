@@ -38,8 +38,25 @@ try:
 except Exception:  # noqa: BLE001
     HAS_DOCX = False
 
+try:
+    from openpyxl import load_workbook as _load_workbook  # Excel
+
+    HAS_XLSX = True
+except Exception:  # noqa: BLE001
+    HAS_XLSX = False
+
+try:
+    from pptx import Presentation as _Presentation  # PowerPoint
+
+    HAS_PPTX = True
+except Exception:  # noqa: BLE001
+    HAS_PPTX = False
+
 # 单个文件的解析时间上限（秒）
 PARSE_TIMEOUT = 60
+
+# 单个工作表/幻灯片最多读多少行，防止超大表格把时间耗光
+MAX_SHEET_ROWS = 1000
 
 # 直接按文本读的扩展名
 TEXT_EXTS = {
@@ -55,10 +72,8 @@ TEXT_EXTS = {
 # 明确做不了的，给个理由而不是沉默
 UNSUPPORTED = {
     "doc": "旧版 Word 格式，另存为 docx（本插件能读）或 txt 再发",
-    "xls": "旧版 Excel，建议另存为 csv",
-    "xlsx": "Excel 需要解析库，可以另存为 csv 再发",
-    "ppt": "PPT 格式，建议导出为 PDF 或截图",
-    "pptx": "PPT 格式，建议导出为 PDF 或截图",
+    "xls": "旧版 Excel 二进制格式，另存为 xlsx（本插件能读）或 csv 再发",
+    "ppt": "旧版 PPT 二进制格式，另存为 pptx（本插件能读）再发",
     "png": "图片内容需要 OCR，本插件不处理",
     "jpg": "图片内容需要 OCR，本插件不处理",
     "jpeg": "图片内容需要 OCR，本插件不处理",
@@ -157,6 +172,72 @@ class FileReaderPlugin(Star):
             return None, f"「{name}」PDF 解析失败：{type(exc).__name__}（可能是加密或文件损坏）"
         return self._wrap(text, name, "PDF")
 
+    def _read_xlsx(self, p: Path, name: str) -> tuple[str | None, str]:
+        if not HAS_XLSX:
+            return None, (
+                f"「{name}」读不了：需要 openpyxl 库，当前环境没装上。"
+                "可以另存为 csv 再发。"
+            )
+        err = self._check_size(p, name)
+        if err:
+            return None, err
+        try:
+            wb = _load_workbook(str(p), read_only=True, data_only=True)
+        except Exception as exc:  # noqa: BLE001
+            return None, f"「{name}」Excel 解析失败：{type(exc).__name__}（加密或文件损坏？）"
+
+        parts: list[str] = []
+        try:
+            for ws in wb.worksheets:
+                parts.append(f"【工作表：{ws.title}】")
+                rows = 0
+                for row in ws.iter_rows(values_only=True):
+                    cells = ["" if v is None else str(v) for v in row]
+                    line = " | ".join(cells).strip().rstrip("|").strip()
+                    if line:
+                        parts.append(line)
+                        rows += 1
+                    if rows >= MAX_SHEET_ROWS:
+                        parts.append(f"…（超过 {MAX_SHEET_ROWS} 行，后面的没读）")
+                        break
+        finally:
+            try:
+                wb.close()
+            except Exception:  # noqa: BLE001
+                pass
+        return self._wrap("\n".join(parts), name, "Excel")
+
+    def _read_pptx(self, p: Path, name: str) -> tuple[str | None, str]:
+        if not HAS_PPTX:
+            return None, (
+                f"「{name}」读不了：需要 python-pptx 库，当前环境没装上。"
+                "可以导出为 PDF 再发。"
+            )
+        err = self._check_size(p, name)
+        if err:
+            return None, err
+        try:
+            prs = _Presentation(str(p))
+        except Exception as exc:  # noqa: BLE001
+            return None, f"「{name}」PPT 解析失败：{type(exc).__name__}（文件损坏或不是 pptx）"
+
+        parts: list[str] = []
+        for idx, slide in enumerate(prs.slides, 1):
+            texts: list[str] = []
+            for shape in slide.shapes:
+                if getattr(shape, "has_text_frame", False):
+                    t = (shape.text_frame.text or "").strip()
+                    if t:
+                        texts.append(t)
+                if getattr(shape, "has_table", False):
+                    for row in shape.table.rows:
+                        cells = [c.text.strip() for c in row.cells]
+                        if any(cells):
+                            texts.append(" | ".join(cells))
+            if texts:
+                parts.append(f"【第 {idx} 页】\n" + "\n".join(texts))
+        return self._wrap("\n\n".join(parts), name, "PPT")
+
     def _read_docx(self, p: Path, name: str) -> tuple[str | None, str]:
         if not HAS_DOCX:
             return None, (
@@ -188,6 +269,10 @@ class FileReaderPlugin(Star):
             return self._read_pdf(p, name)
         if ext == "docx":
             return self._read_docx(p, name)
+        if ext == "xlsx":
+            return self._read_xlsx(p, name)
+        if ext == "pptx":
+            return self._read_pptx(p, name)
 
         if ext in UNSUPPORTED:
             return None, f"「{name}」读不了：{UNSUPPORTED[ext]}。"
@@ -360,8 +445,8 @@ class FileReaderPlugin(Star):
             "把 txt / md / csv / json / 代码文件直接发给机器人，"
             "我读完之后你正常提问就行。\n\n"
             "支持：文本 / 代码 / 配置 / 日志等纯文本格式，"
-            "以及 PDF、Word(.docx)（需依赖装好）\n"
-            "不支持：xlsx / 图片 OCR / 压缩包\n\n"
+            "以及 PDF / Word / Excel / PPT（需依赖装好）\n"
+            "不支持：图片 OCR / 压缩包 / 老格式 doc/xls/ppt\n\n"
             "上限：" + f"{self.max_bytes // 1024}KB / 文件，"
             + f"最多读 {self.max_chars} 字"
         )
