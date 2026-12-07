@@ -15,7 +15,10 @@ desc: |
   PDF 和 Word(.docx) 也能读：依赖 pdfminer.six / python-docx，装插件时自动安装；
   装不上也不影响启动，只是这两类会明确提示读不了。
   xlsx / 图片 OCR / 压缩包仍然不支持，会明确告诉你原因，不假装读过。
-version: 1.1.0
+
+  遇到读不了的文件、想加的格式，或者装了没反应，直接加 QQ：2945258579（备注填「AstrBot」），
+  说清楚文件类型和报错就行。也可以在 GitHub 提 issue。
+version: 1.1.1
 author: MaikDhyana
 repo: https://github.com/MaikDhyana/astrbot_plugin_filereader
 category: utility
